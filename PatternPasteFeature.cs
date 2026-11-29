@@ -43,6 +43,7 @@ namespace Angle
         internal static float? ForcedDirection => forcedDirection;
         private static EditorKeybindManager tabManager;
         private static EditorAction[] pendingTabActions;
+        private static bool pendingCustomMidspin;
         private static bool tabUsedForChord;
         internal static bool AllowBackwardPaste { get; private set; }
 
@@ -467,8 +468,9 @@ namespace Angle
                 transformed.Add(new scnEditor.FloorData(
                     keepLegacy ? legacyPath[index] : floor.stringDirection,
                     angles[index],
-                    DirectionEvents(floor.levelEventData, index,
-                        state.clipboard.Count, compensateSpin), floor.attachedDecorations));
+                    PatternEventPlacement.Transform(DirectionEvents(floor.levelEventData, index,
+                        state.clipboard.Count, compensateSpin), transform),
+                    PatternEventPlacement.Transform(floor.attachedDecorations, transform)));
             }
             try
             {
@@ -538,10 +540,11 @@ namespace Angle
         {
             tabManager = null;
             pendingTabActions = null;
+            pendingCustomMidspin = false;
             tabUsedForChord = false;
         }
 
-        internal static bool TryHandleDirectionShortcut(EditorKeybindManager manager)
+        internal static bool TryHandleDirectionShortcut(EditorKeybindManager manager, bool editingAngleField = false)
         {
             if (AngleMod.capturingHotkey
                 || RDInput.holdingControl || RDInput.holdingAlt)
@@ -551,7 +554,7 @@ namespace Angle
             }
             scnEditor editor = (scnEditor)KeybindEditor.GetValue(manager);
             if (editor == null || editor.playMode || editor.levelData == null
-                || editor.userIsEditingAnInputField)
+                || (editor.userIsEditingAnInputField && !editingAngleField))
             {
                 ClearTabChord();
                 return false;
@@ -563,13 +566,21 @@ namespace Angle
             if (!Input.GetKey(KeyCode.Tab) && pendingTabActions != null)
             {
                 EditorAction[] actions = pendingTabActions;
+                bool customMidspin = pendingCustomMidspin;
                 bool singleTap = !tabUsedForChord && Input.GetKeyUp(KeyCode.Tab);
                 ClearTabChord();
                 if (singleTap)
                 {
-                    foreach (EditorAction action in actions)
+                    if (customMidspin && AngleMod.UsesPlainTabForCustomMidspin(editor))
                     {
-                        action.Execute(editor);
+                        AngleMod.TryPlaceArbitraryAngle(editor, midspin: true);
+                    }
+                    else
+                    {
+                        foreach (EditorAction action in actions)
+                        {
+                            action.Execute(editor);
+                        }
                     }
                     return true;
                 }
@@ -588,6 +599,7 @@ namespace Angle
                     .Where(entry => entry.Key.key == KeyCode.Tab
                         && entry.Key.modifierMask == presetModifiers)
                     .SelectMany(entry => entry.Value).ToArray();
+                pendingCustomMidspin = presetModifiers == KeyModifier.None && AngleMod.UsesPlainTabForCustomMidspin(editor);
                 tabManager = manager;
                 tabUsedForChord = false;
             }

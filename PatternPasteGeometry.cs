@@ -29,6 +29,17 @@ namespace Angle
                     targetReference + sign * (angle - sourceReference))
                 : angle;
         }
+
+        internal UnityEngine.Vector2 ApplyOffset(UnityEngine.Vector2 offset)
+        {
+            float x = Apply(0f) * UnityEngine.Mathf.Deg2Rad;
+            float y = Apply(90f) * UnityEngine.Mathf.Deg2Rad;
+            return new UnityEngine.Vector2(
+                Multiply(UnityEngine.Mathf.Cos(x), offset.x) + Multiply(UnityEngine.Mathf.Cos(y), offset.y),
+                Multiply(UnityEngine.Mathf.Sin(x), offset.x) + Multiply(UnityEngine.Mathf.Sin(y), offset.y));
+        }
+
+        private static float Multiply(float axis, float offset) => Math.Abs(axis) < 0.00001f ? 0f : axis * offset;
     }
 
     internal static class PatternPasteGeometry

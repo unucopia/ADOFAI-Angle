@@ -2006,8 +2006,10 @@ namespace Angle
                 {
                     floors[0].gameObject.SetActive(false);
                 }
+                var appearances = NoteTrackAppearance.ForThumbnail(pattern).ToArray();
                 for (int index = 1; index < floors.Count; index++)
                 {
+                    appearances[index - 1].Apply(floors[index], GetPatternFloorColor(pattern.floors[index - 1], Color.white), thumbnail: true);
                     floors[index].UpdateAngle();
                     FloorMeshRenderer meshRenderer =
                         floors[index].floorRenderer
@@ -2177,9 +2179,7 @@ namespace Angle
                         && levelEvent.active
                         && levelEvent.visible)
                     .ToList();
-                for (int eventIndex = 0;
-                    eventIndex < events.Count;
-                    eventIndex++)
+                for (int eventIndex = events.Count - 1; eventIndex >= 0; eventIndex--)
                 {
                     Sprite sprite;
                     Color tint;
@@ -2197,13 +2197,7 @@ namespace Angle
                     iconObject.transform.SetParent(parent, false);
                     iconObject.layer = 31;
                     iconObject.transform.position =
-                        floors[index + 1].transform.position
-                        + new Vector3(
-                            (eventIndex
-                                - (events.Count - 1) * 0.5f)
-                                * tileSize * 0.32f,
-                            0f,
-                            0f);
+                        floors[index + 1].transform.position;
                     SpriteRenderer icon =
                         iconObject.GetComponent<SpriteRenderer>();
                     icon.sprite = sprite;
@@ -2218,6 +2212,7 @@ namespace Angle
                         : tileSize * 0.62f / spriteSize;
                     iconObject.transform.localScale =
                         Vector3.one * scale;
+                    break;
                 }
             }
         }

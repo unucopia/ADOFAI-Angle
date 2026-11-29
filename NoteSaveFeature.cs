@@ -21,7 +21,7 @@ namespace Angle
     [Serializable]
     internal sealed class NotePatternFile
     {
-        public int version = 3;
+        public int version = 4;
         public float? referenceAngle;
         public bool? referenceIsCCW;
         public List<NoteFloorSave> floors = new List<NoteFloorSave>();
@@ -35,6 +35,7 @@ namespace Angle
         public string levelEventData = "[]";
         public string attachedDecorations = "[]";
         public string trackColor = "";
+        public NoteTrackAppearance appearance;
     }
 
     internal static class NoteSaveFeature
@@ -298,6 +299,14 @@ namespace Angle
                     ? editor.levelData.pathData.ToList() : null;
                 int existingCount = keepLegacy
                     ? legacyTracks.Count : editor.levelData.angleData.Count;
+                int resultingCount = Math.Max(existingCount, startIndex + targetCount);
+                if (resultingCount > existingCount)
+                {
+                    foreach (LevelEvent existing in editor.events.Concat(editor.decorations))
+                    {
+                        PatternEventPlacement.Remap(existing, existingCount, resultingCount, id => id);
+                    }
+                }
                 for (int index = 0; index < targetCount; index++)
                 {
                     int targetIndex = startIndex + index;
@@ -336,8 +345,8 @@ namespace Angle
 
                     List<LevelEvent> copiedEvents = DecodeEvents(source.levelEventData);
                     twirlCleanup?.RememberCopied(targetFloor, copiedEvents);
-                    List<LevelEvent> sourceEvents = PatternPasteFeature.DirectionEvents(
-                        copiedEvents, index, targetCount, compensateSpin);
+                    List<LevelEvent> sourceEvents = PatternEventPlacement.Transform(PatternPasteFeature.DirectionEvents(
+                        copiedEvents, index, targetCount, compensateSpin), transform);
                     foreach (LevelEvent levelEvent in sourceEvents)
                     {
                         if (!isNewTrack
@@ -353,7 +362,7 @@ namespace Angle
                     if (isNewTrack)
                     {
                         foreach (LevelEvent decoration in
-                            DecodeEvents(source.attachedDecorations))
+                            PatternEventPlacement.Transform(DecodeEvents(source.attachedDecorations), transform))
                         {
                             decoration.floor = targetFloor;
                             editor.levelData.decorations.Add(decoration);
@@ -1538,14 +1547,10 @@ namespace Angle
                     : sourceFloor != null
                         ? sourceFloor.floatDirection
                         : 0f;
-                List<LevelEvent> sourceEvents = hasClipboardData
-                    ? data.levelEventData
-                    : editor == null || sourceFloor == null
-                        ? new List<LevelEvent>()
-                        : editor.events
-                            .Where(levelEvent =>
-                                levelEvent.floor == sourceFloor.seqID)
-                            .ToList();
+                List<LevelEvent> sourceEvents = editor != null && sourceFloor != null
+                    ? editor.events.Where(ev => ev.floor == sourceFloor.seqID)
+                        .Select(ev => PatternEventPlacement.CopyRelative(ev, sourceFloor.seqID, editor.floors.Count - 1)).ToList()
+                    : data.levelEventData;
                 List<LevelEvent> sourceDecorations =
                     hasClipboardData
                         ? data.attachedDecorations
@@ -1567,7 +1572,8 @@ namespace Angle
                     levelEventData = EncodeEvents(sourceEvents),
                     attachedDecorations =
                         EncodeEvents(sourceDecorations),
-                    trackColor = ColorUtility.ToHtmlStringRGBA(trackColor)
+                    trackColor = ColorUtility.ToHtmlStringRGBA(trackColor),
+                    appearance = NoteTrackAppearance.Capture(sourceFloor)
                 });
             }
             return result;

@@ -351,7 +351,7 @@ namespace Angle
                 && ReferenceEquals(selectedLevel, editor.levelData);
         }
 
-        internal static bool TryCopy(scnEditor editor, bool eventsOnly)
+        internal static bool TryCopy(scnEditor editor, bool eventsOnly, bool cut = false)
         {
             InspectorPanel panel = editor.levelEventsPanel;
             if (!IsTileInspector(editor, panel))
@@ -359,16 +359,41 @@ namespace Angle
                 return false;
             }
             List<LevelEvent> events = GetTileEvents(editor);
-            if (events.Count == 0 && !eventsOnly)
+            if (events.Count == 0 && !eventsOnly && !cut)
             {
                 return false;
             }
             SyncSelection(editor, panel, events);
-            List<LevelEvent> copied = events.Where(Selection.Contains).Select(ev => ev.Copy()).ToList();
-            if (copied.Count == 0)
+            List<LevelEvent> selected = events.Where(Selection.Contains).ToList();
+            if (selected.Count == 0)
             {
-                editor.ShowNotification(AngleMod.L("请先选中要复制的事件", "Select the events to copy"));
+                editor.ShowNotification(cut ? AngleMod.L("请先选中要剪切的事件", "Select the events to cut")
+                    : AngleMod.L("请先选中要复制的事件", "Select the events to copy"));
                 return true;
+            }
+            int last = editor.floors.Count - 1;
+            List<LevelEvent> copied = selected.Select(ev => PatternEventPlacement.CopyRelative(ev, ev.floor, last)).ToList();
+            EventPagePicker.Close();
+            if (cut)
+            {
+                using (new SaveStateScope(editor, clearRedo: true))
+                {
+                    int floor = editor.selectedFloors[0].seqID;
+                    editor.RemoveEvents(selected);
+                    BeforePlainClick();
+                    if (selected.Any(ev => ev.eventType == LevelEventType.Hold))
+                    {
+                        editor.RemakePath();
+                        editor.SelectFloor(editor.floors[floor]);
+                    }
+                    else
+                    {
+                        editor.ApplyEventsToFloors();
+                    }
+                    panel.ShowTabsForFloor(floor);
+                    editor.ShowEventIndicators(editor.floors[floor]);
+                    editor.floorButtonCanvas.transform.position = editor.floors[floor].transform.position;
+                }
             }
             clipboardOwner = editor;
             clipboardEntry = new scnEditor.FloorData('R', 0f, copied, new List<LevelEvent>());
@@ -376,8 +401,10 @@ namespace Angle
             editor.clipboard.Clear();
             editor.clipboard.Add(clipboardEntry);
             editor.clipboardContent = scnEditor.ClipboardContent.Floors;
-            FlashTile(editor, editor.selectedFloors[0]);
-            EventPagePicker.Close();
+            if (!cut)
+            {
+                FlashTile(editor, editor.selectedFloors[0]);
+            }
             return true;
         }
 
@@ -593,6 +620,18 @@ namespace Angle
     internal static class EventClipboardCopyEventsPatch
     {
         private static bool Prefix(scnEditor editor) => !EventClipboardFeature.TryCopy(editor, eventsOnly: true);
+    }
+
+    [HarmonyPatch(typeof(CutFloorEditorAction), nameof(CutFloorEditorAction.Execute))]
+    internal static class EventClipboardCutTilePatch
+    {
+        private static bool Prefix(scnEditor editor) => !EventClipboardFeature.TryCopy(editor, eventsOnly: false, cut: true);
+    }
+
+    [HarmonyPatch(typeof(CutEventsEditorAction), nameof(CutEventsEditorAction.Execute))]
+    internal static class EventClipboardCutEventsPatch
+    {
+        private static bool Prefix(scnEditor editor) => !EventClipboardFeature.TryCopy(editor, eventsOnly: true, cut: true);
     }
 
     [HarmonyPatch(typeof(PasteEventsEditorAction), nameof(PasteEventsEditorAction.Execute))]

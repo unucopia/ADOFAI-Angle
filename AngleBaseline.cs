@@ -18,6 +18,9 @@ public static class AngleMod
 	private enum HotkeyCaptureTarget
 	{
 		None,
+		CustomAnglePlacement,
+		PlaceArbitraryFloor,
+		PlaceArbitraryMidspin,
 		RelativePlacement,
 		CameraFollow
 	}
@@ -1001,12 +1004,12 @@ public static class AngleMod
 		{
 			return false;
 		}
-		if (floor.midSpin)
+		scrFloor angleFloor = floor.midSpin ? floor.prevfloor : floor;
+		if (angleFloor == null)
 		{
-			displayAngle = 999f;
-			return true;
+			return false;
 		}
-		double radians = scrMisc.GetAngleMoved(floor.entryangle, floor.exitangle, !floor.isCCW);
+		double radians = scrMisc.GetAngleMoved(angleFloor.entryangle, angleFloor.exitangle, !angleFloor.isCCW);
 		if (double.IsNaN(radians) || double.IsInfinity(radians))
 		{
 			return false;
@@ -1014,7 +1017,7 @@ public static class AngleMod
 		const double fullTurn = 2d * (float)Math.PI;
 		const double turnaroundTolerance = 0.000001;
 		displayAngle = radians <= turnaroundTolerance || radians >= fullTurn - turnaroundTolerance
-			? 360f : (float)(radians * 360 / fullTurn);
+			? (angleFloor.midSpin ? 0f : 360f) : (float)(radians * 360 / fullTurn);
 		return true;
 	}
 
@@ -1119,6 +1122,70 @@ public static class AngleMod
 		return false;
 	}
 
+	internal static bool UsesPlainTabForCustomMidspin(scnEditor editor) =>
+		settings?.arbitraryMidspinHotkey?.IsPlain(KeyCode.Tab) == true && IsCustomAnglePlacementVisible(editor);
+
+	private static bool IsCustomAnglePlacementVisible(scnEditor editor) =>
+		editor.floorButtonArbitraryContainer != null && editor.floorButtonArbitraryContainer.activeInHierarchy;
+
+	internal static bool CanUseCustomAngleKeyboard(scnEditor editor)
+	{
+		return settings != null && !capturingHotkey && !editor.playMode && editor.SelectionIsSingle()
+			&& !editor.prefsContainer.gameObject.activeSelf && !editor.particleEditorContainer.gameObject.activeSelf
+			&& !EventPagePicker.BlocksEditorPointer(editor)
+			&& (!IsTextInputFocused() || (editor.floorButtonArbitrary != null && editor.floorButtonArbitrary.isFocused));
+	}
+
+	internal static bool TryHandleCustomAngleShortcut(scnEditor editor)
+	{
+		if (!CanUseCustomAngleKeyboard(editor) || Input.GetKey(KeyCode.BackQuote))
+		{
+			return false;
+		}
+		if (MatchesHotkey(settings.customAngleHotkeyKeyCode, settings.customAngleHotkeyControl,
+			settings.customAngleHotkeyShift, settings.customAngleHotkeyAlt))
+		{
+			FinishAngleFieldEditing(editor);
+			editor.ToggleAngleInputMode();
+			return true;
+		}
+		if (MatchesHotkey(settings.arbitraryFloorHotkey))
+		{
+			return TryPlaceArbitraryAngle(editor, midspin: false);
+		}
+		return MatchesHotkey(settings.arbitraryMidspinHotkey) && TryPlaceArbitraryAngle(editor, midspin: true);
+	}
+
+	private static bool MatchesHotkey(EditorPlacementShortcut shortcut) =>
+		MatchesHotkey(shortcut.keyCode, shortcut.control, shortcut.shift, shortcut.alt);
+
+	internal static bool TryPlaceArbitraryAngle(scnEditor editor, bool midspin)
+	{
+		if (!CanUseCustomAngleKeyboard(editor) || !IsCustomAnglePlacementVisible(editor) || editor.lockPathEditing)
+		{
+			return false;
+		}
+		FinishAngleFieldEditing(editor);
+		if (midspin)
+		{
+			editor.CreateArbitraryMidspin();
+		}
+		else
+		{
+			editor.CreateArbitraryFloor();
+		}
+		return true;
+	}
+
+	private static void FinishAngleFieldEditing(scnEditor editor)
+	{
+		if (editor.floorButtonArbitrary != null && editor.floorButtonArbitrary.isFocused)
+		{
+			editor.floorButtonArbitrary.DeactivateInputField();
+			editor.DeselectAnyUIGameObject();
+		}
+	}
+
 	private static bool IsSameHotkey(KeyCode keyCode, bool control, bool shift, bool alt, int otherKeyCode, bool otherControl, bool otherShift, bool otherAlt)
 	{
 		if (keyCode == (KeyCode)otherKeyCode && control == otherControl && shift == otherShift)
@@ -1137,6 +1204,8 @@ public static class AngleMod
 			captureMessage = L("已取消", "CANCELLED");
 			return;
 		}
+		bool placementButton = hotkeyCaptureTarget == HotkeyCaptureTarget.PlaceArbitraryFloor
+			|| hotkeyCaptureTarget == HotkeyCaptureTarget.PlaceArbitraryMidspin;
 		bool flag = false;
 		foreach (KeyCode value in Enum.GetValues(typeof(KeyCode)))
 		{
@@ -1144,7 +1213,7 @@ public static class AngleMod
 			{
 				continue;
 			}
-			if (!IsAssignableKey(value))
+			if (!IsAssignableKey(value) && !(placementButton && value == KeyCode.CapsLock))
 			{
 				flag = true;
 				continue;
@@ -1152,12 +1221,53 @@ public static class AngleMod
 			bool flag2 = HoldingControl();
 			bool flag3 = HoldingShift();
 			bool flag4 = HoldingAlt();
-			if (IsReservedDisplayShortcut(value, flag2, flag3, flag4))
+			bool replacesTab = hotkeyCaptureTarget == HotkeyCaptureTarget.PlaceArbitraryMidspin
+				&& value == KeyCode.Tab && !flag2 && !flag3 && !flag4;
+			bool customAngle = placementButton || hotkeyCaptureTarget == HotkeyCaptureTarget.CustomAnglePlacement;
+			if (!replacesTab && (IsReservedDisplayShortcut(value, flag2, flag3, flag4)
+				|| (customAngle && (value == KeyCode.Tab || value == KeyCode.BackQuote))))
 			{
 				captureMessage = L("该快捷键已被保留", "RESERVED SHORTCUT");
 				return;
 			}
-			if (hotkeyCaptureTarget == HotkeyCaptureTarget.RelativePlacement)
+			if ((hotkeyCaptureTarget != HotkeyCaptureTarget.CustomAnglePlacement
+				&& IsSameHotkey(value, flag2, flag3, flag4, settings.customAngleHotkeyKeyCode, settings.customAngleHotkeyControl, settings.customAngleHotkeyShift, settings.customAngleHotkeyAlt))
+				|| (hotkeyCaptureTarget != HotkeyCaptureTarget.PlaceArbitraryFloor && settings.arbitraryFloorHotkey.Matches(value, flag2, flag3, flag4))
+				|| (hotkeyCaptureTarget != HotkeyCaptureTarget.PlaceArbitraryMidspin && settings.arbitraryMidspinHotkey.Matches(value, flag2, flag3, flag4)))
+			{
+				captureMessage = L("该快捷键已被使用", "SHORTCUT ALREADY IN USE");
+				return;
+			}
+			if (customAngle)
+			{
+				if (IsSameHotkey(value, flag2, flag3, flag4, settings.hotkeyKeyCode, settings.hotkeyControl, settings.hotkeyShift, settings.hotkeyAlt)
+					|| IsSameHotkey(value, flag2, flag3, flag4, settings.cameraHotkeyKeyCode, settings.cameraHotkeyControl, settings.cameraHotkeyShift, settings.cameraHotkeyAlt)
+					|| (!replacesTab && NativeAngleInputFeature.IsNativeShortcut(value, flag2, flag3, flag4)))
+				{
+					captureMessage = L("该快捷键已被使用", "SHORTCUT ALREADY IN USE");
+					return;
+				}
+				if (placementButton)
+				{
+					var shortcut = new EditorPlacementShortcut(value) { control = flag2, shift = flag3, alt = flag4 };
+					if (hotkeyCaptureTarget == HotkeyCaptureTarget.PlaceArbitraryMidspin)
+					{
+						settings.arbitraryMidspinHotkey = shortcut;
+					}
+					else
+					{
+						settings.arbitraryFloorHotkey = shortcut;
+					}
+				}
+				else
+				{
+					settings.customAngleHotkeyKeyCode = (int)value;
+					settings.customAngleHotkeyControl = flag2;
+					settings.customAngleHotkeyShift = flag3;
+					settings.customAngleHotkeyAlt = flag4;
+				}
+			}
+			else if (hotkeyCaptureTarget == HotkeyCaptureTarget.RelativePlacement)
 			{
 				if (IsSameHotkey(value, flag2, flag3, flag4, settings.cameraHotkeyKeyCode, settings.cameraHotkeyControl, settings.cameraHotkeyShift, settings.cameraHotkeyAlt))
 				{
@@ -1300,6 +1410,10 @@ public static class AngleMod
 		{
 			return "unset";
 		}
+		if (keyCodeValue == (int)KeyCode.None)
+		{
+			return L("未设置", "Unset");
+		}
 		string text = "";
 		if (control)
 		{
@@ -1330,19 +1444,6 @@ public static class AngleMod
 		return text + text2;
 	}
 
-	private static void GetCurrentFloorInfo(out string floorText, out string angleText)
-	{
-		floorText = "--";
-		angleText = "--";
-		scnEditor instance = scnEditor.instance;
-		if (!((UnityEngine.Object)(object)instance == null) && instance.selectedFloors != null && instance.selectedFloors.Count == 1 && !((UnityEngine.Object)(object)instance.selectedFloors[0] == null))
-		{
-			scrFloor scrFloor = instance.selectedFloors[0];
-			floorText = scrFloor.seqID.ToString();
-			angleText = (TryGetDisplayAngle(instance, scrFloor, out var displayAngle) ? (displayAngle.ToString("0.##") + "°") : "--");
-		}
-	}
-
 	internal static string L(string chinese, string english)
 	{
 		return settings != null && settings.language == 1 ? english : chinese;
@@ -1365,6 +1466,13 @@ public static class AngleMod
 			NoteSaveFeature.OnLanguageChanged();
 		}
 		GUILayout.EndHorizontal();
+		DrawShortcutRow(GetHotkeyDisplay(settings.customAngleHotkeyKeyCode, settings.customAngleHotkeyControl,
+			settings.customAngleHotkeyShift, settings.customAngleHotkeyAlt), HotkeyCaptureTarget.CustomAnglePlacement,
+			settings.ResetCustomAngleHotkey, L("自定义角放置快捷键：", "Custom angle placement shortcut: "));
+		DrawPlacementShortcut(settings.arbitraryFloorHotkey, HotkeyCaptureTarget.PlaceArbitraryFloor,
+			settings.ResetArbitraryFloorHotkey, L("放置自定义角度快捷键：", "Place custom angle shortcut: "));
+		DrawPlacementShortcut(settings.arbitraryMidspinHotkey, HotkeyCaptureTarget.PlaceArbitraryMidspin,
+			settings.ResetArbitraryMidspinHotkey, L("放置自定义中旋快捷键：", "Place custom midspin shortcut: "));
 		bool flag = GUILayout.Toggle(settings.relativeModeEnabled, L("相对角度放置", "Relative Placement"));
 		if (flag != settings.relativeModeEnabled)
 		{
@@ -1430,15 +1538,15 @@ public static class AngleMod
 		{
 			GUILayout.Label(captureMessage);
 		}
-		GetCurrentFloorInfo(out var floorText, out var angleText);
-		GUILayout.Label(L("音符：", "Floor: ") + floorText);
-		GUILayout.Label(L("角度：", "Angle: ") + angleText);
 	}
 
-	private static void DrawShortcutRow(string shortcut, HotkeyCaptureTarget captureTarget, Action resetAction)
+	private static void DrawPlacementShortcut(EditorPlacementShortcut shortcut, HotkeyCaptureTarget target, Action reset, string label) =>
+		DrawShortcutRow(GetHotkeyDisplay(shortcut.keyCode, shortcut.control, shortcut.shift, shortcut.alt), target, reset, label);
+
+	private static void DrawShortcutRow(string shortcut, HotkeyCaptureTarget captureTarget, Action resetAction, string label = null)
 	{
 		GUILayout.BeginHorizontal();
-		GUILayout.Label(L("快捷键：", "Shortcut: ") + shortcut, GUILayout.ExpandWidth(false));
+		GUILayout.Label((label ?? L("快捷键：", "Shortcut: ")) + shortcut, GUILayout.ExpandWidth(false));
 		if (GUILayout.Button((capturingHotkey && hotkeyCaptureTarget == captureTarget) ? L("请按键...", "Press key...") : L("设置", "Set"), GUILayout.ExpandWidth(false)))
 		{
 			capturingHotkey = true;
@@ -1478,6 +1586,20 @@ internal sealed class AngleOverlay : MonoBehaviour
 		NoteSaveFeature.DrawOverlay();
 	}
 }
+public sealed class EditorPlacementShortcut
+{
+	public int keyCode;
+	public bool control;
+	public bool shift;
+	public bool alt;
+
+	public EditorPlacementShortcut() { }
+	public EditorPlacementShortcut(KeyCode key) => keyCode = (int)key;
+	internal bool Matches(KeyCode key, bool ctrl, bool shifted, bool alternate) =>
+		keyCode == (int)key && control == ctrl && shift == shifted && alt == alternate;
+	internal bool IsPlain(KeyCode key) => Matches(key, false, false, false);
+}
+
 public sealed class AngleSettings : UnityModManager.ModSettings
 {
 	public int language;
@@ -1487,6 +1609,14 @@ public sealed class AngleSettings : UnityModManager.ModSettings
 	public bool autoLayoutOptimization = true;
 
 	public bool allowRhythmSpeedEvents;
+
+	public int customAngleHotkeyKeyCode = (int)KeyCode.KeypadEnter;
+	public bool customAngleHotkeyControl;
+	public bool customAngleHotkeyShift;
+	public bool customAngleHotkeyAlt;
+	public bool customAngleDefaultMigrated;
+	public EditorPlacementShortcut arbitraryFloorHotkey = new EditorPlacementShortcut(KeyCode.CapsLock);
+	public EditorPlacementShortcut arbitraryMidspinHotkey = new EditorPlacementShortcut(KeyCode.Tab);
 
 	public bool relativeModeEnabled;
 
@@ -1515,7 +1645,46 @@ public sealed class AngleSettings : UnityModManager.ModSettings
 		language = ((language == 1) ? 1 : 0);
 		ValidateHotkey(hotkeyKeyCode, hotkeyControl, hotkeyShift, hotkeyAlt, cameraHotkeyKeyCode, cameraHotkeyControl, cameraHotkeyShift, cameraHotkeyAlt, ResetHotkey);
 		ValidateHotkey(cameraHotkeyKeyCode, cameraHotkeyControl, cameraHotkeyShift, cameraHotkeyAlt, hotkeyKeyCode, hotkeyControl, hotkeyShift, hotkeyAlt, ResetCameraHotkey);
+		if (!customAngleDefaultMigrated)
+		{
+			if (customAngleHotkeyKeyCode == (int)KeyCode.F8 && !customAngleHotkeyControl && !customAngleHotkeyShift && !customAngleHotkeyAlt)
+			{
+				ResetCustomAngleHotkey();
+			}
+			customAngleDefaultMigrated = true;
+		}
+		if (customAngleHotkeyKeyCode != (int)KeyCode.None)
+		{
+			ValidateHotkey(customAngleHotkeyKeyCode, customAngleHotkeyControl, customAngleHotkeyShift, customAngleHotkeyAlt,
+				hotkeyKeyCode, hotkeyControl, hotkeyShift, hotkeyAlt, ResetCustomAngleHotkey);
+			ValidateHotkey(customAngleHotkeyKeyCode, customAngleHotkeyControl, customAngleHotkeyShift, customAngleHotkeyAlt,
+				cameraHotkeyKeyCode, cameraHotkeyControl, cameraHotkeyShift, cameraHotkeyAlt, ResetCustomAngleHotkey);
+		}
+		if (arbitraryFloorHotkey == null)
+		{
+			ResetArbitraryFloorHotkey();
+		}
+		if (arbitraryMidspinHotkey == null)
+		{
+			ResetArbitraryMidspinHotkey();
+		}
 	}
+
+	public void ResetCustomAngleHotkey()
+	{
+		bool defaultInUse = (hotkeyKeyCode == (int)KeyCode.KeypadEnter && !hotkeyControl && !hotkeyShift && !hotkeyAlt)
+			|| (cameraHotkeyKeyCode == (int)KeyCode.KeypadEnter && !cameraHotkeyControl && !cameraHotkeyShift && !cameraHotkeyAlt)
+			|| arbitraryFloorHotkey?.IsPlain(KeyCode.KeypadEnter) == true || arbitraryMidspinHotkey?.IsPlain(KeyCode.KeypadEnter) == true;
+		customAngleHotkeyKeyCode = (int)(defaultInUse ? KeyCode.None : KeyCode.KeypadEnter);
+		customAngleHotkeyControl = false;
+		customAngleHotkeyShift = false;
+		customAngleHotkeyAlt = false;
+	}
+
+	public void ResetArbitraryFloorHotkey() => arbitraryFloorHotkey = new EditorPlacementShortcut(
+		arbitraryMidspinHotkey?.IsPlain(KeyCode.CapsLock) == true ? KeyCode.None : KeyCode.CapsLock);
+
+	public void ResetArbitraryMidspinHotkey() => arbitraryMidspinHotkey = new EditorPlacementShortcut(KeyCode.Tab);
 
 	private static void ValidateHotkey(int keyCodeValue, bool control, bool shift, bool alt, int otherKeyCode, bool otherControl, bool otherShift, bool otherAlt, Action reset)
 	{

@@ -2,7 +2,7 @@
   "Id": "Angle",
   "DisplayName": "Angle (Beta)",
   "Author": "Angle Team",
-  "Version": "0.1.1-beta",
+  "Version": "0.1.2",
   "AssemblyName": "Angle.dll",
   "EntryMethod": "Angle.AngleMod.Load"
 }

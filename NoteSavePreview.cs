@@ -153,6 +153,7 @@ namespace Angle
                 CreatePreviewEvents(pattern);
             previewData.decorations =
                 CreatePreviewDecorations(pattern);
+            pattern.floors[0].appearance?.SetPreviewDefaults(previewData);
             previewData.backgroundSettings["bgImage"] = "";
             previewData.miscSettings["bgVideo"] = "";
 
@@ -164,6 +165,13 @@ namespace Angle
             {
                 editor.customLevel.levelData = previewData;
                 editor.RemakePath();
+                for (int index = 0; index < pattern.floors.Count && index + 1 < editor.floors.Count; index++)
+                {
+                    NoteFloorSave saved = pattern.floors[index];
+                    scrFloor floor = editor.floors[index + 1];
+                    saved.appearance?.Apply(floor, NoteTrackAppearance.ParseColor(saved.trackColor,
+                        floor.floorRenderer.deselectedColor), thumbnail: false);
+                }
                 HideEndpointFloorVisuals(editor);
                 CenterPreviewCamera(editor);
                 editor.undoStates.Clear();
@@ -329,23 +337,17 @@ namespace Angle
                         levelEvent != null
                         && levelEvent.floor == floorID
                         && !IsPreviewEndPause(levelEvent))
+                    .Select(ev => PatternEventPlacement.CopyRelative(ev, floorID, editor.floors.Count - 1))
                     .ToList();
                 List<LevelEvent> floorDecorations = editor.decorations
                     .Where(decoration =>
                         decoration != null
                         && decoration.floor == floorID)
+                    .Select(ev => PatternEventPlacement.CopyRelative(ev, floorID, editor.floors.Count - 1))
                     .ToList();
-                string trackColor = index < originalPattern.floors.Count
-                    ? originalPattern.floors[index].trackColor
-                    : "";
-                if (string.IsNullOrEmpty(trackColor)
-                    && floorID < editor.floors.Count
-                    && editor.floors[floorID].floorRenderer != null)
-                {
-                    trackColor = ColorUtility.ToHtmlStringRGBA(
-                        editor.floors[floorID]
-                            .floorRenderer.deselectedColor);
-                }
+                scrFloor floor = floorID < editor.floors.Count ? editor.floors[floorID] : null;
+                string trackColor = floor != null && floor.floorRenderer != null
+                    ? ColorUtility.ToHtmlStringRGBA(floor.floorRenderer.deselectedColor) : "";
                 pattern.floors.Add(new NoteFloorSave
                 {
                     stringDirection = stringDirection.ToString(),
@@ -355,7 +357,8 @@ namespace Angle
                         NoteSaveFeature.EncodeEvents(floorEvents),
                     attachedDecorations =
                         NoteSaveFeature.EncodeEvents(floorDecorations),
-                    trackColor = trackColor
+                    trackColor = trackColor,
+                    appearance = NoteTrackAppearance.Capture(floor)
                 });
             }
             return pattern;
