@@ -1,9 +1,6 @@
 # ADOFAI-Angle
 Optimize the editor experience in terms of copy-paste and orbit angle.
 
-## 安装
-
-下载 `Angle-0.1.2.zip`，将 ZIP 内的 `Angle` 文件夹解压到游戏的 `Mods` 目录，再在 Unity Mod Manager 中启用 `Angle (Beta)`。升级时保留 `Settings.xml` 和 `notesave/`。[v0.1.2 发布页](https://github.com/unucopia/ADOFAI-Angle/releases/tag/v0.1.2)
 
 ## 使用
 
@@ -13,6 +10,8 @@ Optimize the editor experience in terms of copy-paste and orbit angle.
 - 轨道角度显示、重叠轨道层级、相对角度放置与视角控制。
 - 自定义角放置支持快捷键。默认用数字键盘 Enter 切换模式，面板打开时用 Caps Lock 放置轨道，或用 Tab 放置中旋。一次撤销即可移除放置中旋时生成的方块。
 - 单格事件支持多选、按选区剪切和复制，以及追加粘贴。鼠标靠近右侧箭头时展开旋转控件。
+- 中旋撤销一次即可完全撤销
+- 添加自定义角度放置快捷键
 
 ## 测试版说明
 保拍取决于衔接处与谱面事件；从文件载入的旧键型可能没有复制当时的计时信息。复杂段落无法完全保证保拍正确。[保拍与键型说明](docs/pattern-editing.md)。
