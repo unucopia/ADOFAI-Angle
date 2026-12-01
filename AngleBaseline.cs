@@ -200,11 +200,11 @@ public static class AngleMod
 		{
 			return false;
 		}
-		if (!TryGetRelativeBase(editor, out var referenceAngle, out var rotationSign))
+		if (!TryGetSelectedHeading(editor, out var heading))
 		{
 			return false;
 		}
-		requestedAngle = referenceAngle + rotationSign * NormalizeSignedAngle(angle);
+		requestedAngle = NormalizeDisplayAngle(heading + angle);
 		requestedCharacter = '?';
 		return true;
 	}
@@ -236,7 +236,7 @@ public static class AngleMod
 		if (settings.relativeModeEnabled && settings.cameraFollowEnabled && !cameraNeedsFreshSelection && editor.selectedFloors != null && editor.selectedFloors.Count == 1 && !((UnityEngine.Object)(object)editor.selectedFloors[0] == null))
 		{
 			scrFloor floor = editor.selectedFloors[0];
-			if (TryGetCameraTargetAngle(editor, floor, out var targetAngle) && (flag || !hasCameraTarget || Mathf.Abs(Mathf.DeltaAngle(lastCameraTargetAngle, targetAngle)) > 0.01f))
+			if (TryGetIncomingHeading(floor, out var targetAngle) && (flag || !hasCameraTarget || Mathf.Abs(Mathf.DeltaAngle(lastCameraTargetAngle, targetAngle)) > 0.01f))
 			{
 				ApplyCameraFollow(editor, floor);
 			}
@@ -245,25 +245,12 @@ public static class AngleMod
 
 	private static void ApplyCameraFollow(scnEditor editor, scrFloor floor)
 	{
-		if (TryGetCameraTargetAngle(editor, floor, out var targetAngle))
+		if (TryGetIncomingHeading(floor, out var targetAngle))
 		{
 			hasCameraTarget = true;
 			lastCameraTargetAngle = targetAngle;
 			RotateEditorCamera(editor, targetAngle);
 		}
-	}
-
-	private static bool TryGetCameraTargetAngle(scnEditor editor, scrFloor floor, out float targetAngle)
-	{
-		targetAngle = 0f;
-		if ((UnityEngine.Object)(object)editor == null || (UnityEngine.Object)(object)floor == null)
-		{
-			return false;
-		}
-		float num = (float)floor.entryangle * 57.29578f;
-		float num2 = Mathf.Abs(450f - num) % 360f;
-		targetAngle = NormalizeSignedAngle(num2 - 180f);
-		return true;
 	}
 
 	private static void SetCameraFollowEnabled(bool enabled, bool showNotice)
@@ -436,11 +423,9 @@ public static class AngleMod
 			buttonCanvasDefaultRotation = transform.rotation;
 			buttonCanvasDefaultCaptured = true;
 		}
-		float z = 0f;
-		if (settings.cameraFollowEnabled)
-		{
-			z = editor.camera.transform.localEulerAngles.z;
-		}
+		// Keep the arrows aligned with their placement directions while the camera animates.
+		float z = settings.relativeModeEnabled && settings.cameraFollowEnabled
+			&& TryGetSelectedHeading(editor, out var heading) ? heading : 0f;
 		transform.rotation = Quaternion.Euler(0f, 0f, z);
 		if (editor.floorDirectionButtons != null)
 		{
@@ -554,16 +539,7 @@ public static class AngleMod
 		{
 			return 0f;
 		}
-		scnEditor instance = scnEditor.instance;
-		if ((UnityEngine.Object)(object)instance == null || instance.selectedFloors == null || instance.selectedFloors.Count != 1 || (UnityEngine.Object)(object)instance.selectedFloors[0] == null)
-		{
-			return 0f;
-		}
-		if (!TryGetCameraTargetAngle(instance, instance.selectedFloors[0], out var targetAngle))
-		{
-			return 0f;
-		}
-		return targetAngle;
+		return TryGetSelectedHeading(scnEditor.instance, out var heading) ? heading : 0f;
 	}
 
 	private static bool TryGetDirectionButtonLabel(float angle, out string label)
@@ -668,9 +644,9 @@ public static class AngleMod
 	{
 		scnEditor instance = scnEditor.instance;
 		float z = 0f;
-		if (settings != null && settings.cameraFollowEnabled && (UnityEngine.Object)(object)instance != null && instance.floorButtonCanvas != null)
+		if (settings != null && settings.cameraFollowEnabled && instance != null && instance.camera != null)
 		{
-			z = instance.floorButtonCanvas.transform.eulerAngles.z;
+			z = instance.camera.transform.eulerAngles.z;
 		}
 		Vector3 eulerAngles = transform.eulerAngles;
 		eulerAngles.z = z;
@@ -1021,62 +997,25 @@ public static class AngleMod
 		return true;
 	}
 
-	private static bool TryGetRelativeBase(scnEditor editor, out float referenceAngle, out float rotationSign)
+	private static bool TryGetSelectedHeading(scnEditor editor, out float heading)
 	{
-		referenceAngle = 0f;
-		rotationSign = 1f;
-		if ((UnityEngine.Object)(object)editor == null || editor.selectedFloors == null || editor.selectedFloors.Count != 1 || (UnityEngine.Object)(object)editor.selectedFloors[0] == null || editor.floors == null || editor.floors.Count == 0)
-		{
-			return false;
-		}
-		scrFloor scrFloor = editor.selectedFloors[0];
-		rotationSign = (scrFloor.isCCW ? (-1f) : 1f);
-		return TryGetIncomingDirection(editor, scrFloor.seqID, out referenceAngle);
+		heading = 0f;
+		return editor != null && editor.selectedFloors?.Count == 1
+			&& TryGetIncomingHeading(editor.selectedFloors[0], out heading);
 	}
 
-	private static bool TryGetIncomingDirection(scnEditor editor, int floorSeqID, out float direction)
+	private static bool TryGetIncomingHeading(scrFloor floor, out float heading)
 	{
-		direction = 0f;
-		if ((UnityEngine.Object)(object)editor == null || editor.floors == null)
+		heading = 0f;
+		if (floor == null || double.IsNaN(floor.entryangle) || double.IsInfinity(floor.entryangle))
 		{
 			return false;
 		}
-		if (floorSeqID <= 0)
-		{
-			return true;
-		}
-		for (int num = Mathf.Min(floorSeqID, editor.floors.Count - 1); num >= 1; num--)
-		{
-			scrFloor scrFloor = editor.floors[num];
-			if ((UnityEngine.Object)(object)scrFloor != null && IsUsableReferenceAngle(scrFloor.floatDirection))
-			{
-				direction = scrFloor.floatDirection;
-				return true;
-			}
-			if ((UnityEngine.Object)(object)scrFloor != null)
-			{
-				Mathf.Approximately(scrFloor.floatDirection, 999f);
-			}
-		}
+		// The native entry angle points back and measures clockwise from up.
+		// Taking its opposite gives the direction of travel, including after a midspin.
+		float entryDegrees = (float)(floor.entryangle * (180d / Math.PI));
+		heading = NormalizeSignedAngle(270f - entryDegrees);
 		return true;
-	}
-
-	private static bool IsDisplayableAngle(float value)
-	{
-		if (!float.IsNaN(value) && !float.IsInfinity(value))
-		{
-			return value > -998f;
-		}
-		return false;
-	}
-
-	private static bool IsUsableReferenceAngle(float value)
-	{
-		if (IsDisplayableAngle(value))
-		{
-			return value < 998f;
-		}
-		return false;
 	}
 
 	private static float NormalizeSignedAngle(float value)
